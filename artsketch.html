@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SketchLine — Photo to Line Art</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Unbounded:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0a0a0f;
+    --paper: #f5f0e8;
+    --accent: #ff3a2f;
+    --line: #1a1a2e;
+    --muted: #8a8070;
+    --panel: #ede8dc;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.6;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.4rem 2.5rem;
+    border-bottom: 1.5px solid var(--ink);
+    position: sticky;
+    top: 0;
+    background: var(--paper);
+    z-index: 100;
+  }
+
+  .logo {
+    font-family: 'Unbounded', sans-serif;
+    font-weight: 900;
+    font-size: 1.1rem;
+    letter-spacing: -0.03em;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .logo span { color: var(--accent); }
+
+  .badge {
+    font-size: 0.6rem;
+    font-weight: 400;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    border: 1px solid var(--muted);
+    padding: 0.2rem 0.5rem;
+    border-radius: 2px;
+  }
+
+  /* Main layout */
+  main {
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 3rem 2.5rem;
+  }
+
+  .hero-text {
+    margin-bottom: 2.5rem;
+  }
+
+  h1 {
+    font-family: 'Unbounded', sans-serif;
+    font-size: clamp(2rem, 5vw, 3.8rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+    margin-bottom: 0.6rem;
+  }
+
+  h1 em {
+    font-style: normal;
+    color: var(--accent);
+    position: relative;
+    display: inline-block;
+  }
+
+  h1 em::after {
+    content: '';
+    position: absolute;
+    bottom: 4px;
+    left: 0; right: 0;
+    height: 3px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left;
+    animation: underline-in 0.8s 0.5s cubic-bezier(0.4,0,0,1) forwards;
+  }
+
+  @keyframes underline-in {
+    to { transform: scaleX(1); }
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* Controls strip */
+  .controls-strip {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 1.2rem 1.5rem;
+    background: var(--panel);
+    border: 1.5px solid var(--ink);
+    border-radius: 4px;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+  }
+
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .control-group label {
+    font-size: 0.65rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .control-group .val {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 2px;
+    background: var(--ink);
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+
+  select {
+    background: var(--paper);
+    border: 1.5px solid var(--ink);
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+    width: 100%;
+  }
+
+  .divider {
+    width: 1.5px;
+    height: 48px;
+    background: var(--ink);
+    opacity: 0.2;
+    flex-shrink: 0;
+  }
+
+  /* Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  @media (max-width: 700px) {
+    .workspace { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    border: 1.5px solid var(--ink);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.7rem 1rem;
+    border-bottom: 1.5px solid var(--ink);
+    background: var(--panel);
+  }
+
+  .panel-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+
+  .panel-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .panel-dot.active { background: var(--accent); animation: pulse 2s infinite; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .canvas-wrap {
+    position: relative;
+    background: #fff;
+    min-height: 380px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+    flex: 1;
+  }
+
+  .canvas-wrap canvas {
+    max-width: 100%;
+    max-height: 500px;
+    display: block;
+    object-fit: contain;
+  }
+
+  .drop-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    min-height: 380px;
+    transition: background 0.2s;
+    padding: 2rem;
+    text-align: center;
+  }
+
+  .drop-zone.drag-over { background: rgba(255,58,47,0.05); }
+
+  .drop-icon {
+    width: 64px;
+    height: 64px;
+    border: 2px dashed var(--muted);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+
+  .canvas-wrap:hover .drop-icon {
+    border-color: var(--accent);
+    transform: scale(1.05);
+  }
+
+  .drop-zone p {
+    font-size: 0.75rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  .drop-zone strong {
+    display: block;
+    font-family: 'Unbounded', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--ink);
+    margin-bottom: 0.2rem;
+  }
+
+  /* Processing overlay */
+  .processing-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(245,240,232,0.9);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    z-index: 10;
+  }
+
+  .processing-overlay.active { display: flex; }
+
+  .spinner {
+    width: 36px;
+    height: 36px;
+    border: 2px solid var(--ink);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .processing-text {
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+
+  /* Action bar */
+  .action-bar {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    border: 1.5px solid var(--ink);
+    background: transparent;
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { background: var(--ink); color: var(--paper); }
+  .btn:active { transform: scale(0.97); }
+
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 500;
+  }
+
+  .btn.primary:hover { background: #d4251a; border-color: #d4251a; }
+
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
+
+  /* Footer info */
+  .info-row {
+    margin-top: 2rem;
+    display: flex;
+    gap: 2rem;
+    flex-wrap: wrap;
+    border-top: 1.5px solid var(--ink);
+    padding-top: 1.2rem;
+  }
+
+  .info-item {
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .info-item::before {
+    content: '·';
+    color: var(--accent);
+  }
+
+  /* Hidden input */
+  #fileInput { display: none; }
+
+  /* Invert toggle */
+  .toggle-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .toggle {
+    width: 36px;
+    height: 20px;
+    border: 1.5px solid var(--ink);
+    border-radius: 20px;
+    position: relative;
+    cursor: pointer;
+    background: transparent;
+    transition: background 0.2s;
+    flex-shrink: 0;
+  }
+
+  .toggle.on { background: var(--ink); }
+
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    transition: transform 0.2s;
+  }
+
+  .toggle.on::after { transform: translateX(16px); background: var(--paper); }
+
+  /* animations */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .panel { animation: fadeIn 0.5s ease both; }
+  .panel:nth-child(2) { animation-delay: 0.1s; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Sketch<span>Line</span></div>
+  <div class="badge">Photo → Line Art</div>
+</header>
+
+<main>
+  <div class="hero-text">
+    <h1>Turn any photo into<br>detailed <em>line art</em></h1>
+    <p class="subtitle">Local processing · No data sent · 100% in-browser</p>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls-strip">
+    <div class="control-group">
+      <label>Edge intensity <span class="val" id="edgeVal">3</span></label>
+      <input type="range" id="edgeStrength" min="1" max="10" value="3" step="0.5">
+    </div>
+    <div class="divider"></div>
+    <div class="control-group">
+      <label>Line thickness <span class="val" id="thickVal">1</span></label>
+      <input type="range" id="lineThickness" min="1" max="5" value="1" step="0.5">
+    </div>
+    <div class="divider"></div>
+    <div class="control-group">
+      <label>Detail threshold <span class="val" id="threshVal">30</span></label>
+      <input type="range" id="threshold" min="5" max="120" value="30" step="1">
+    </div>
+    <div class="divider"></div>
+    <div class="control-group">
+      <label>Pre-process blur <span class="val" id="blurVal">1</span></label>
+      <input type="range" id="blurLevel" min="0" max="4" value="1" step="0.5">
+    </div>
+    <div class="divider"></div>
+    <div class="control-group">
+      <label>Stil</label>
+      <select id="styleSelect">
+        <option value="sobel">Sobel — Classic</option>
+        <option value="laplacian">Laplacian — Sharp</option>
+        <option value="canny">Canny — Fine Detail</option>
+        <option value="emboss">Emboss — 3D Relief</option>
+      </select>
+    </div>
+    <div class="divider"></div>
+    <div class="control-group" style="flex: 0; min-width: auto;">
+      <label>Dark background</label>
+      <div class="toggle-wrap">
+        <div class="toggle" id="invertToggle" onclick="toggleInvert()"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workspace -->
+  <div class="workspace">
+    <div class="panel" id="inputPanel">
+      <div class="panel-header">
+        <span class="panel-label">Original</span>
+        <div class="panel-dot" id="inputDot"></div>
+      </div>
+      <div class="canvas-wrap" id="dropZone" onclick="document.getElementById('fileInput').click()">
+        <div class="drop-zone" id="dropZoneContent">
+          <div class="drop-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <p><strong>Drop an image here</strong>Click or drag to upload<br>JPG, PNG, WebP, GIF</p>
+        </div>
+        <canvas id="inputCanvas" style="display:none; max-width:100%; max-height:500px;"></canvas>
+      </div>
+    </div>
+
+    <div class="panel" id="outputPanel">
+      <div class="panel-header">
+        <span class="panel-label">Line Art</span>
+        <div class="panel-dot" id="outputDot"></div>
+      </div>
+      <div class="canvas-wrap" style="cursor:default;">
+        <div class="drop-zone" id="outputPlaceholder">
+          <div class="drop-icon" style="opacity:0.3;">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+          <p><strong>Sketch will appear here</strong>Upload an image first</p>
+        </div>
+        <canvas id="outputCanvas" style="display:none; max-width:100%; max-height:500px;"></canvas>
+        <div class="processing-overlay" id="processingOverlay">
+          <div class="spinner"></div>
+          <span class="processing-text">Generating line art...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action bar -->
+  <div class="action-bar">
+    <button class="btn primary" id="convertBtn" onclick="processImage()" disabled>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
+      </svg>
+      Generate Sketch
+    </button>
+    <button class="btn" id="downloadBtn" onclick="downloadResult()" disabled>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Download PNG
+    </button>
+    <button class="btn" onclick="resetAll()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="1 4 1 10 7 10"/>
+        <path d="M3.51 15a9 9 0 102.13-9.36L1 10"/>
+      </svg>
+      Reset
+    </button>
+    <input type="file" id="fileInput" accept="image/*" onchange="loadImage(event)">
+  </div>
+
+  <div class="info-row">
+    <span class="info-item">100% local browser processing</span>
+    <span class="info-item">Sobel, Laplacian, Canny & Emboss algorithms</span>
+    <span class="info-item">Export as PNG — white or dark background</span>
+    <span class="info-item">No image size limit</span>
+  </div>
+</main>
+
+<script>
+  let originalImageData = null;
+  let invertMode = false;
+
+  // Slider feedback
+  const sliders = [
+    { id: 'edgeStrength', valId: 'edgeVal' },
+    { id: 'lineThickness', valId: 'thickVal' },
+    { id: 'threshold', valId: 'threshVal' },
+    { id: 'blurLevel', valId: 'blurVal' },
+  ];
+  sliders.forEach(({ id, valId }) => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      document.getElementById(valId).textContent = el.value;
+    });
+  });
+
+  // Auto re-process on control change
+  ['edgeStrength','lineThickness','threshold','blurLevel','styleSelect'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => {
+      if (originalImageData) processImage();
+    });
+  });
+
+  function toggleInvert() {
+    invertMode = !invertMode;
+    document.getElementById('invertToggle').classList.toggle('on', invertMode);
+    if (originalImageData) processImage();
+  }
+
+  // Drag & drop
+  const dropZone = document.getElementById('dropZone');
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) loadFile(file);
+  });
+
+  function loadImage(event) {
+    const file = event.target.files[0];
+    if (file) loadFile(file);
+  }
+
+  function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.getElementById('inputCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+        originalImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        document.getElementById('dropZoneContent').style.display = 'none';
+        canvas.style.display = 'block';
+        document.getElementById('inputDot').classList.add('active');
+        document.getElementById('convertBtn').disabled = false;
+
+        processImage();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function processImage() {
+    if (!originalImageData) return;
+
+    const overlay = document.getElementById('processingOverlay');
+    overlay.classList.add('active');
+
+    setTimeout(() => {
+      const style = document.getElementById('styleSelect').value;
+      const edgeStr = parseFloat(document.getElementById('edgeStrength').value);
+      const thickness = parseFloat(document.getElementById('lineThickness').value);
+      const thresh = parseInt(document.getElementById('threshold').value);
+      const blurLvl = parseFloat(document.getElementById('blurLevel').value);
+
+      const src = new Uint8ClampedArray(originalImageData.data);
+      const w = originalImageData.width;
+      const h = originalImageData.height;
+
+      // Step 1: Grayscale
+      let gray = toGrayscale(src, w, h);
+
+      // Step 2: Blur
+      if (blurLvl > 0) {
+        gray = gaussianBlur(gray, w, h, blurLvl);
+      }
+
+      // Step 3: Edge detection
+      let edges;
+      if (style === 'sobel') edges = sobelEdge(gray, w, h, edgeStr);
+      else if (style === 'laplacian') edges = laplacianEdge(gray, w, h, edgeStr);
+      else if (style === 'canny') edges = cannyEdge(gray, w, h, edgeStr, thresh);
+      else if (style === 'emboss') edges = embossEdge(gray, w, h, edgeStr);
+
+      // Step 4: Threshold & thickness
+      const result = applyThresholdAndThickness(edges, w, h, thresh, thickness);
+
+      // Step 5: Compose output
+      const outCanvas = document.getElementById('outputCanvas');
+      outCanvas.width = w;
+      outCanvas.height = h;
+      const ctx = outCanvas.getContext('2d');
+      const outData = ctx.createImageData(w, h);
+
+      for (let i = 0; i < w * h; i++) {
+        const v = result[i];
+        const isLine = v > 0;
+        const idx = i * 4;
+
+        if (invertMode) {
+          outData.data[idx]   = isLine ? 255 : 0;
+          outData.data[idx+1] = isLine ? 255 : 0;
+          outData.data[idx+2] = isLine ? 255 : 0;
+          outData.data[idx+3] = 255;
+        } else {
+          outData.data[idx]   = isLine ? 0 : 255;
+          outData.data[idx+1] = isLine ? 0 : 255;
+          outData.data[idx+2] = isLine ? 0 : 255;
+          outData.data[idx+3] = 255;
+        }
+      }
+
+      ctx.putImageData(outData, 0, 0);
+      document.getElementById('outputPlaceholder').style.display = 'none';
+      outCanvas.style.display = 'block';
+      document.getElementById('outputDot').classList.add('active');
+      document.getElementById('downloadBtn').disabled = false;
+      overlay.classList.remove('active');
+    }, 30);
+  }
+
+  /* ── Image processing helpers ── */
+
+  function toGrayscale(src, w, h) {
+    const gray = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const r = src[i*4], g = src[i*4+1], b = src[i*4+2];
+      gray[i] = 0.299*r + 0.587*g + 0.114*b;
+    }
+    return gray;
+  }
+
+  function gaussianBlur(gray, w, h, radius) {
+    const sigma = radius * 0.5 + 0.5;
+    const size = Math.ceil(radius * 2) * 2 + 1;
+    const kernel = [];
+    let sum = 0;
+    const half = Math.floor(size / 2);
+    for (let i = 0; i < size; i++) {
+      const x = i - half;
+      const v = Math.exp(-(x*x) / (2*sigma*sigma));
+      kernel.push(v);
+      sum += v;
+    }
+    for (let i = 0; i < size; i++) kernel[i] /= sum;
+
+    const tmp = new Float32Array(w * h);
+    const out = new Float32Array(w * h);
+
+    // Horizontal
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let k = 0; k < size; k++) {
+          const sx = Math.min(w-1, Math.max(0, x + k - half));
+          acc += gray[y*w + sx] * kernel[k];
+        }
+        tmp[y*w + x] = acc;
+      }
+    }
+    // Vertical
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let k = 0; k < size; k++) {
+          const sy = Math.min(h-1, Math.max(0, y + k - half));
+          acc += tmp[sy*w + x] * kernel[k];
+        }
+        out[y*w + x] = acc;
+      }
+    }
+    return out;
+  }
+
+  function sobelEdge(gray, w, h, strength) {
+    const edges = new Float32Array(w * h);
+    const Kx = [-1,0,1,-2,0,2,-1,0,1];
+    const Ky = [-1,-2,-1,0,0,0,1,2,1];
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        let gx = 0, gy = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            const v = gray[(y+ky)*w + (x+kx)];
+            const ki = (ky+1)*3 + (kx+1);
+            gx += v * Kx[ki];
+            gy += v * Ky[ki];
+          }
+        }
+        edges[y*w+x] = Math.sqrt(gx*gx + gy*gy) * strength;
+      }
+    }
+    return edges;
+  }
+
+  function laplacianEdge(gray, w, h, strength) {
+    const edges = new Float32Array(w * h);
+    const K = [0,-1,0,-1,4,-1,0,-1,0];
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        let acc = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            acc += gray[(y+ky)*w + (x+kx)] * K[(ky+1)*3+(kx+1)];
+          }
+        }
+        edges[y*w+x] = Math.abs(acc) * strength * 1.5;
+      }
+    }
+    return edges;
+  }
+
+  function cannyEdge(gray, w, h, strength, thresh) {
+    // Sobel for gradients
+    const mag = new Float32Array(w * h);
+    const ang = new Float32Array(w * h);
+    const Kx = [-1,0,1,-2,0,2,-1,0,1];
+    const Ky = [-1,-2,-1,0,0,0,1,2,1];
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        let gx = 0, gy = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            const v = gray[(y+ky)*w + (x+kx)];
+            const ki = (ky+1)*3 + (kx+1);
+            gx += v * Kx[ki];
+            gy += v * Ky[ki];
+          }
+        }
+        mag[y*w+x] = Math.sqrt(gx*gx + gy*gy) * strength;
+        ang[y*w+x] = Math.atan2(gy, gx);
+      }
+    }
+    // Non-maximum suppression (simplified)
+    const suppressed = new Float32Array(w * h);
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        const a = ang[y*w+x];
+        const m = mag[y*w+x];
+        let n1, n2;
+        const deg = ((a * 180 / Math.PI) + 180) % 180;
+        if (deg < 22.5 || deg >= 157.5) { n1 = mag[y*w+x-1]; n2 = mag[y*w+x+1]; }
+        else if (deg < 67.5)  { n1 = mag[(y-1)*w+x+1]; n2 = mag[(y+1)*w+x-1]; }
+        else if (deg < 112.5) { n1 = mag[(y-1)*w+x]; n2 = mag[(y+1)*w+x]; }
+        else { n1 = mag[(y-1)*w+x-1]; n2 = mag[(y+1)*w+x+1]; }
+        suppressed[y*w+x] = (m >= n1 && m >= n2) ? m : 0;
+      }
+    }
+    return suppressed;
+  }
+
+  function embossEdge(gray, w, h, strength) {
+    const edges = new Float32Array(w * h);
+    const K = [-2,-1,0,-1,1,1,0,1,2];
+    for (let y = 1; y < h-1; y++) {
+      for (let x = 1; x < w-1; x++) {
+        let acc = 0;
+        for (let ky = -1; ky <= 1; ky++) {
+          for (let kx = -1; kx <= 1; kx++) {
+            acc += gray[(y+ky)*w + (x+kx)] * K[(ky+1)*3+(kx+1)];
+          }
+        }
+        edges[y*w+x] = Math.abs(acc + 128) * strength * 0.8;
+      }
+    }
+    return edges;
+  }
+
+  function applyThresholdAndThickness(edges, w, h, thresh, thickness) {
+    // Normalize
+    let max = 0;
+    for (let i = 0; i < edges.length; i++) if (edges[i] > max) max = edges[i];
+    const scale = max > 0 ? 255 / max : 1;
+
+    const binary = new Uint8Array(w * h);
+    for (let i = 0; i < edges.length; i++) {
+      binary[i] = (edges[i] * scale > thresh) ? 255 : 0;
+    }
+
+    if (thickness <= 1) return binary;
+
+    // Dilation for thickness
+    const rad = Math.floor(thickness - 1);
+    const dilated = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let found = false;
+        for (let dy = -rad; dy <= rad && !found; dy++) {
+          for (let dx = -rad; dx <= rad && !found; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h && binary[ny*w+nx]) found = true;
+          }
+        }
+        dilated[y*w+x] = found ? 255 : 0;
+      }
+    }
+    return dilated;
+  }
+
+  function downloadResult() {
+    const canvas = document.getElementById('outputCanvas');
+    const link = document.createElement('a');
+    link.download = 'sketchline-art.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }
+
+  function resetAll() {
+    originalImageData = null;
+    const ic = document.getElementById('inputCanvas');
+    const oc = document.getElementById('outputCanvas');
+    ic.style.display = 'none';
+    oc.style.display = 'none';
+    document.getElementById('dropZoneContent').style.display = 'flex';
+    document.getElementById('outputPlaceholder').style.display = 'flex';
+    document.getElementById('inputDot').classList.remove('active');
+    document.getElementById('outputDot').classList.remove('active');
+    document.getElementById('convertBtn').disabled = true;
+    document.getElementById('downloadBtn').disabled = true;
+    document.getElementById('fileInput').value = '';
+  }
+</script>
+</body>
+</html>
